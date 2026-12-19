@@ -25,15 +25,45 @@ button:hover,a:hover{color:#fff}
 input{min-width:45px;flex:1;accent-color:#cb5136;height:40px;cursor:pointer;direction:rtl}
 #mark{position:fixed;left:0;top:0;background:#b94027;height:3px;z-index:2}
 @media(max-width:600px){nav{gap:9px}button{font-size:14px}.pause{margin-block:18vh 28vh}}
+#frame{gap:0;display:flex;flex-direction:column;justify-content:center}
+#window{position:relative;flex:none}
+#art{position:relative;height:100%;margin:0}
+#art img{position:absolute;top:0;width:10%;height:100%;pointer-events:none}
+#controls{width:min(94%,940px);margin:0 auto;padding:6px 0}
+nav{padding:0;gap:3px}
+button{min-width:36px;min-height:40px;padding:4px 0}
+#plus,#minus,#guide button{font:24px Georgia}
+input{display:block;width:100%;height:25px;margin:0}
+#guide:not([hidden]){display:grid;grid-template-columns:40px 1fr 40px;text-align:center;align-items:center;height:100px}
+small{color:#e7b27a;letter-spacing:.16em;text-transform:uppercase;font:11px system-ui}
+p{margin:5px auto 0;font-size:clamp(15px,2vw,19px);line-height:1.25;max-width:620px}
+#focus{position:absolute;z-index:1;width:64px;height:64px;transform:translate(-50%,-50%);border:2px solid #fff2ca;border-radius:50%;box-shadow:0 0 0 2px #a13324,0 0 14px #240a08;pointer-events:none}
+button[aria-pressed=true]{color:#ffbd76}
+@media(max-height:500px){#guide:not([hidden]){height:70px}p{font-size:15px}}
+@media(max-width:380px){button{font-size:13px;min-width:30px}#guide:not([hidden]){grid-template-columns:32px 1fr 32px;height:120px}}
 </style>
 <div id="mark"></div>
 <main id="start"><article aria-label="Qingming"></article></main>
 <section id="journey" aria-label="Handscroll">
 <div id="frame">
-<div id="window"><img id="art" draggable="false" src="5.webp" alt="The river has become a starfield. A freighter passes beneath the crowded red arch, its rooms and engines laid open. At the crest, the grandfather holds the girl. Below them floats a square of creased paper bearing her red thumbprint."></div>
-<nav aria-label="Explore the painting"><button id="mode">Full view</button><input aria-label="Position across painting" type="range" min="0" max="1000" value="0"><button id="back">Read again ↑</button></nav>
+<div id="window"><div id="art"><span id="focus" hidden></span></div></div>
+<div id="controls">
+<nav aria-label="Explore the painting">
+<button id="mode">Full view</button>
+<button id="minus" aria-label="Zoom out">−</button><button id="plus" aria-label="Zoom in">+</button>
+<button id="stories" aria-pressed="false">100 stories</button>
+<button id="back">Read again ↑</button>
+</nav>
+<input aria-label="Position across painting" type="range" min="0" max="10000" value="0">
+<div id="guide" hidden>
+<button id="next" aria-label="Next story">←</button>
+<div aria-live="polite"><small></small><p></p></div>
+<button id="prev" aria-label="Previous story">→</button>
+</div>
+</div>
 </div>
 </section>
+<script src="stories.js"></script>
 <script>
 const scenes=[
  [1,[0,649,1092,1536],['Qingming. A crowded arched bridge inside an orbital city.','A child asks her grandfather, “How will Mama know it’s ours?”','“She’ll know your thumbprint.” They mark a paper boat in red.']],
@@ -51,35 +81,148 @@ for(const [page,cuts,alts] of scenes)alts.forEach((alt,i)=>{
  panel.style.setProperty('--offset',-cuts[i]/10.24+'%')
  img.src=page+'.webp';img.alt=alt;panel.append(img);$('article').append(panel)
 })
-const frame=$('#frame'),art=$('#art'),journey=$('#journey'),slider=$('input'),mode=$('#mode')
-let distance=0,full=matchMedia('(prefers-reduced-motion: reduce)').matches,position=0,drag
-const clamp=x=>Math.max(0,Math.min(1,x))
-function layout(){
- const w=frame.clientWidth,h=frame.clientHeight
- const width=full?Math.min(w,(h-95)*3):Math.min(3*(h-88),Math.max(w*1.52,Math.min(3*(h-100),2172)))
- art.style.width=width+'px'
- distance=Math.max(0,width-w)
- journey.style.height=Math.max(h,innerHeight)+distance+'px'
- mode.style.visibility=3*(h-88)<=w?"hidden":"visible";slider.disabled=!distance
- slider.style.visibility=!distance?'hidden':'visible'
- mode.textContent=full?'Explore detail':'Full view'
- draw()
-}
+const frame=$('#frame'), art=$('#art'), view=$('#window'), journey=$('#journey')
+const slider=$('input'), mode=$('#mode'), marker=$('#focus'), guide=$('#guide')
+const stops=[]
+// Tiles and story coordinates share the same 20 × 1 space.
+chapters.forEach(([name,rows],i)=>{
+ const left=(9-i)*2
+ const tile=new Image()
+ tile.src='scroll/'+i+'.webp'
+ tile.alt=i===5?"Rainbow Bridge. Above a freighter laid open in the starfield, the grandfather holds the girl. Below floats a creased square with her red thumbprint.":name
+ tile.decoding="async"
+ tile.style.left=left*5+'%'
+ art.insertBefore(tile,marker)
+ for(const [x,y,line] of rows) stops.push({name,x:left+x*.02,y:y/100,line})
+})
+const clamp=(v,max=1)=>Math.max(0,Math.min(max,v))
+let zoom=matchMedia('(prefers-reduced-motion: reduce)').matches?0:1
+let distance=0,position=0,pan=0,h=0,w=0,vh=0,drag,index=-1
 function draw(){
- if(distance)position=clamp(-journey.getBoundingClientRect().top/distance)
- art.style.transform='translateX('+(-(1-position)*distance)+'px)'
- slider.value=Math.round(position*1000)
+ if(distance) position=clamp(-journey.getBoundingClientRect().top/distance)
+ art.style.transform='translate('+(-(1-position)*distance)+'px,'+(-pan)+'px)'
+ slider.value=Math.round((index<0?position:index/(stops.length-1))*10000)
  $('#mark').style.width=100*clamp(scrollY/Math.max(1,document.documentElement.scrollHeight-innerHeight))+'%'
 }
-function seek(p){scrollTo(0,journey.offsetTop+distance*clamp(p))}
-mode.onclick=()=>{let p=position;full=!full;layout();seek(p)}
-slider.oninput=()=>seek(slider.value/1000)
-$('#back').onclick=()=>{scrollTo(0,0);$('#back').blur()}
-art.onpointerdown=e=>{if(distance){drag=[e.clientX,position];art.setPointerCapture(e.pointerId)}}
-art.onpointermove=e=>{if(drag&&distance)seek(drag[1]+(e.clientX-drag[0])/distance)}
-art.onlostpointercapture=()=>drag=null
+function seek(p){
+ position=clamp(p)
+ scrollTo(0,journey.offsetTop+position*distance)
+ draw()
+}
+function layout(){
+ w=frame.clientWidth
+ const available=Math.max(80,frame.clientHeight-$('#controls').offsetHeight-4)
+ h=zoom?available*zoom:w/20
+ vh=Math.min(available,h)
+ view.style.height=vh+'px'
+ view.style.touchAction=zoom>1?'pinch-zoom':'pan-y pinch-zoom'
+ art.style.width=20*h+'px'
+ art.style.height=h+'px'
+ distance=Math.max(0,20*h-w)
+ journey.style.height=Math.max(frame.clientHeight,innerHeight)+distance+'px'
+ slider.disabled=!distance
+ mode.textContent=zoom?'Full view':'Explore'
+ $('#minus').disabled=zoom===0
+ $('#plus').disabled=zoom>=4
+ pan=clamp(pan,h-vh)
+ draw()
+}
+function target(x,y){
+ pan=clamp(y*h-vh/2,h-vh)
+ seek(distance?1-(x*h-w/2)/distance:position)
+}
+function selectStory(n){
+ index=(n+stops.length)%stops.length
+ const s=stops[index]
+ marker.hidden=guide.hidden=false
+ $('#stories').setAttribute('aria-pressed','true')
+ $('#stories').textContent='Close stories'
+ $('small').textContent=(index+1)+' / '+stops.length+' · '+s.name
+ $('p').textContent=s.line
+ marker.style.left=s.x*5+'%'
+ marker.style.top=s.y*100+'%'
+ zoom=Math.max(2,zoom)
+ layout()
+ target(s.x,s.y)
+}
+function nearest(){
+ const cx=((1-position)*distance+w/2)/h,cy=(pan+vh/2)/h
+ let best=Infinity,n=0
+ stops.forEach(({x,y},i)=>{
+  const d=Math.hypot(x-cx,y-cy)
+  if(d<best){best=d;n=i}
+ })
+ return n
+}
+function closeGuide(){
+ marker.hidden=guide.hidden=true
+ $('#stories').setAttribute('aria-pressed','false')
+ $('#stories').textContent='100 stories'
+ index=-1
+}
+function scale(z){
+ const p=position,y=(pan+vh/2)/h
+ if(!z) closeGuide()
+ zoom=z
+ layout()
+ if(index>=0)target(stops[index].x,stops[index].y)
+ else {pan=clamp(y*h-vh/2,h-vh);seek(p)}
+}
+$('#stories').onclick=()=>{
+ if(index<0)selectStory(!zoom||position<.001?0:nearest())
+ else {closeGuide();scale(1)}
+}
+$('#next').onclick=()=>selectStory(index+1)
+$('#prev').onclick=()=>selectStory(index-1)
+mode.onclick=()=>scale(zoom?0:1)
+$('#plus').onclick=()=>scale(zoom?Math.min(4,zoom*2):1)
+$('#minus').onclick=()=>scale(zoom>1?zoom/2:0)
+slider.oninput=()=>{
+ const p=slider.value/10000
+ if(index>=0)selectStory(Math.round(p*(stops.length-1)))
+ else seek(p)
+}
+$('#back').onclick=()=>{
+ closeGuide()
+ zoom=matchMedia('(prefers-reduced-motion: reduce)').matches?0:1
+ pan=position=0
+ layout()
+ scrollTo(0,0)
+ $('#back').blur()
+}
+view.onpointerdown=e=>{
+ drag={x:e.clientX,y:e.clientY,p:position,top:pan}
+ view.setPointerCapture(e.pointerId)
+}
+view.onpointermove=e=>{
+ if(!drag||!distance)return
+ pan=clamp(drag.top+drag.y-e.clientY,h-vh)
+ seek(drag.p+(e.clientX-drag.x)/distance)
+}
+view.onlostpointercapture=()=>drag=null
+view.onclick=e=>{
+ if(!zoom){const x=e.clientX/w*20;scale(1);target(x,.5)}
+}
 addEventListener('scroll',draw,{passive:true})
-addEventListener('resize',layout)
+addEventListener('resize',()=>{
+ const active=journey.getBoundingClientRect().top<=1,p=position
+ layout()
+ if(active){if(index>=0)selectStory(index);else seek(p)}
+})
+addEventListener('keydown',e=>{
+ if(journey.getBoundingClientRect().top>1||e.target===slider)return
+ if(e.key==='Escape'&&index>=0)$('#stories').click()
+ if(!['ArrowLeft','ArrowRight'].includes(e.key))return
+ e.preventDefault()
+ const step=e.key==='ArrowLeft'?1:-1
+ if(index>=0)selectStory(index+step)
+ else if(distance)seek(position+step*w*.65/distance)
+})
 layout()
-</script>
-</html>
+function followLink(){
+ const n=Number(location.hash.match(/^#story-(\d+)$/)?.[1])
+ if(n>=1&&n<=stops.length)selectStory(n-1)
+}
+addEventListener('hashchange',followLink)
+addEventListener('load',followLink)
+</script></html>
