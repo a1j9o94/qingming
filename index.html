@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Qingming · 清明</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#080f1b;color:#efdfbf;font-family:Georgia,serif}
+main{background:linear-gradient(#e7d9c3 0%,#bba889 20%,#080f1b 42%)}
+article{width:min(100%,1024px);margin:auto}
+img{display:block;width:100%;height:auto}
+.panel{overflow:hidden;margin-bottom:clamp(6px,1vw,14px)}
+.panel img{margin-top:var(--offset)}
+.pause{margin-block:25vh 38vh}
+#edge{margin:48svh auto 0;width:min(100%,1024px)}
+#journey{margin-top:48svh;position:relative;background:#080f1b}
+#frame{height:100svh;position:sticky;top:0;display:grid;align-content:center;gap:16px}
+#window{overflow:hidden;cursor:grab;touch-action:pan-y pinch-zoom}
+#window:active{cursor:grabbing}
+#art{margin:auto;max-width:none;user-select:none}
+nav{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:0 5vw}
+button,a{font:italic 16px Georgia;color:inherit;background:none;border:0;cursor:pointer;padding:12px 0;text-decoration:none}
+button:hover,a:hover{color:#fff}
+input{min-width:45px;flex:1;accent-color:#cb5136;height:40px;cursor:pointer;direction:rtl}
+#mark{position:fixed;left:0;top:0;background:#b94027;height:3px;z-index:2}
+@media(max-width:600px){nav{gap:9px}button{font-size:14px}.pause{margin-block:18vh 28vh}}
+</style>
+<div id="mark"></div>
+<main id="start"><article aria-label="Qingming"></article></main>
+<section id="journey" aria-label="Handscroll">
+<div id="frame">
+<div id="window"><img id="art" draggable="false" src="5.webp" alt="The river is now a starfield. Beneath the crowded red bridge, a spaceship passes the marked paper boat. The girl and her grandfather embrace above them."></div>
+<nav aria-label="Explore the painting"><button id="mode">Full view</button><input aria-label="Position across painting" type="range" min="0" max="1000" value="0"><button id="back">Read again ↑</button></nav>
+</div>
+</section>
+<script>
+const scenes=[
+ [1,[0,649,1092,1536],['Qingming. A crowded arched bridge inside an orbital city.','A child asks her grandfather, “How will Mama know it’s ours?”','“She’ll know your thumbprint.” They mark a paper boat in red.']],
+ [2,[0,674,933,1536],['Their boat drifts past the reflection of a white sliver.','The sliver hangs in space.','A ship opens into a blueprint. “How thick is it?” “It has no thickness.”']],
+ [3,[0,913,1076,1536],['A ringed planet unravels. “All ships, burn at full thrust.” “What’s escape velocity?”','“Light speed.”','The rings reflect in his spectacles.']],
+ [4,[0,656,950,1344,1536],['The crowd flees. “I can see the bottom of my boat.”','The boat spreads into a square of creases.','He holds her. “I’ve got you.”','The city seen edge-on is a line of light.']]
+]
+const $=s=>document.querySelector(s)
+for(const [page,cuts,alts] of scenes)alts.forEach((alt,i)=>{
+ const panel=document.createElement('div'),img=new Image()
+ panel.className='panel'
+ if(page===3&&i===1)panel.classList.add('pause')
+ if(page===4&&i===3)panel.id='edge'
+ panel.style.aspectRatio='1024 / '+(cuts[i+1]-cuts[i])
+ panel.style.setProperty('--offset',-cuts[i]/10.24+'%')
+ img.src=page+'.webp';img.alt=alt;panel.append(img);$('article').append(panel)
+})
+const frame=$('#frame'),art=$('#art'),journey=$('#journey'),slider=$('input'),mode=$('#mode')
+let distance=0,full=matchMedia('(prefers-reduced-motion: reduce)').matches,position=0,drag
+const clamp=x=>Math.max(0,Math.min(1,x))
+function layout(){
+ const w=frame.clientWidth,h=frame.clientHeight
+ const width=full?Math.min(w,(h-95)*3):Math.min(3*(h-88),Math.max(w*1.52,Math.min(3*(h-100),2172)))
+ art.style.width=width+'px'
+ distance=Math.max(0,width-w)
+ journey.style.height=Math.max(h,innerHeight)+distance+'px'
+ mode.style.visibility=3*(h-88)<=w?"hidden":"visible";slider.disabled=!distance
+ slider.style.visibility=!distance?'hidden':'visible'
+ mode.textContent=full?'Explore detail':'Full view'
+ draw()
+}
+function draw(){
+ if(distance)position=clamp(-journey.getBoundingClientRect().top/distance)
+ art.style.transform='translateX('+(-(1-position)*distance)+'px)'
+ slider.value=Math.round(position*1000)
+ $('#mark').style.width=100*clamp(scrollY/Math.max(1,document.documentElement.scrollHeight-innerHeight))+'%'
+}
+function seek(p){scrollTo(0,journey.offsetTop+distance*clamp(p))}
+mode.onclick=()=>{let p=position;full=!full;layout();seek(p)}
+slider.oninput=()=>seek(slider.value/1000)
+$('#back').onclick=()=>{scrollTo(0,0);$('#back').blur()}
+art.onpointerdown=e=>{if(distance){drag=[e.clientX,position];art.setPointerCapture(e.pointerId)}}
+art.onpointermove=e=>{if(drag&&distance)seek(drag[1]+(e.clientX-drag[0])/distance)}
+art.onlostpointercapture=()=>drag=null
+addEventListener('scroll',draw,{passive:true})
+addEventListener('resize',layout)
+layout()
+</script>
+</html>
