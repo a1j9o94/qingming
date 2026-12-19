@@ -23,12 +23,12 @@ nav{display:flex;align-items:center;justify-content:space-between;gap:14px;paddi
 button,a{font:italic 16px Georgia;color:inherit;background:none;border:0;cursor:pointer;padding:12px 0;text-decoration:none}
 button:hover,a:hover{color:#fff}
 input{min-width:45px;flex:1;accent-color:#cb5136;height:40px;cursor:pointer;direction:rtl}
-#mark{position:fixed;left:0;top:0;background:#b94027;height:3px;z-index:2}
+#mark{position:fixed;left:0;top:0;background:#b94027;height:3px;width:100%;transform-origin:left;transform:scaleX(0);z-index:2}
 @media(max-width:600px){nav{gap:9px}button{font-size:14px}.pause{margin-block:18vh 28vh}}
 #frame{gap:0;display:flex;flex-direction:column;justify-content:center}
 #window{position:relative;flex:none}
-#art{position:relative;height:100%;margin:0}
-#art img{position:absolute;top:0;width:10%;height:100%;pointer-events:none}
+#art{position:relative;height:100%;margin:0;transform-origin:0 0;background:url(scroll/overview.webp) 0 0 / 100% 100% no-repeat}
+#art img{position:absolute;top:0;height:100%;pointer-events:none}
 #controls{width:min(94%,940px);margin:0 auto;padding:6px 0}
 nav{padding:0;gap:3px}
 button{min-width:36px;min-height:40px;padding:4px 0}
@@ -87,45 +87,102 @@ const stops=[]
 // Tiles and story coordinates share the same 20 × 1 space.
 chapters.forEach(([name,rows],i)=>{
  const left=(9-i)*2
- const tile=new Image()
- tile.src='scroll/'+i+'.webp'
- tile.alt=i===5?"Rainbow Bridge. Above a freighter laid open in the starfield, the grandfather holds the girl. Below floats a creased square with her red thumbprint.":name
- tile.decoding="async"
- tile.style.left=left*5+'%'
+ const tile=document.createElement('span')
+ tile.setAttribute('role','img')
+ const label=i===5?"Rainbow Bridge. Above a freighter laid open in the starfield, the grandfather holds the girl. Below floats a creased square with her red thumbprint.":name
+ tile.setAttribute('aria-label',label)
  art.insertBefore(tile,marker)
  for(const [x,y,line] of rows) stops.push({name,x:left+x*.02,y:y/100,line})
 })
 const clamp=(v,max=1)=>Math.max(0,Math.min(max,v))
 let zoom=matchMedia('(prefers-reduced-motion: reduce)').matches?0:1
 let distance=0,position=0,pan=0,h=0,w=0,vh=0,drag,index=-1
-function draw(){
- if(distance) position=clamp(-journey.getBoundingClientRect().top/distance)
- art.style.transform='translate('+(-(1-position)*distance)+'px,'+(-pan)+'px)'
- slider.value=Math.round((index<0?position:index/(stops.length-1))*10000)
- $('#mark').style.width=100*clamp(scrollY/Math.max(1,document.documentElement.scrollHeight-innerHeight))+'%'
+const progress=$('#mark'), layers=new Map()
+let start=0,end=1,available=0,renderId=0,near=false,baseHeight=0
+// Keep an overview underneath so fast jumps never wait on a high-resolution decode.
+function updateTiles(){
+ const left=(1-position)*distance/h, right=left+w/h
+ const detail=h*devicePixelRatio>800
+ const step=detail?1:2
+ const keep=new Set()
+ if(near&&zoom&&h*devicePixelRatio>256){
+  for(let x=Math.max(0,Math.floor((left-.22)/step)*step);x<Math.min(20,right+.22);x+=step){
+   const chapter=9-Math.floor(x/2)
+   const url=detail?'detail/'+chapter+'-'+(x%2)+'.webp':'scroll/'+chapter+'.webp'
+   keep.add(url)
+   if(layers.has(url))continue
+   const tile=new Image()
+   tile.alt=''
+   tile.decoding='async'
+   tile.fetchPriority=x+step>left&&x<right?'high':'low'
+   tile.style.left=x*5+'%'
+   tile.style.width=step*5+'%'
+   tile.src=url
+   layers.set(url,tile)
+   tile.decode().then(()=>{
+    if(layers.get(url)===tile)art.insertBefore(tile,marker)
+   }).catch(()=>{if(layers.get(url)===tile)layers.delete(url)})
+  }
+ }
+ for(const [url,tile] of layers)if(!keep.has(url)){
+  if(!tile.complete)tile.removeAttribute("src")
+  tile.remove()
+  layers.delete(url)
+ }
+}
+// Updating a native range thumb invalidates layout, so sync it after motion settles.
+let thumbTimer=0
+function updateThumb(){
+ const value=Math.round((index<0?position:index/(stops.length-1))*10000)
+ if(slider.valueAsNumber!==value)slider.value=value
+}
+function paint(){
+ renderId=0
+ art.style.transform='translate3d('+(-(1-position)*distance)+'px,'+(-pan)+'px,0) scale('+h/baseHeight+')'
+ if(!drag&&!motion){
+  clearTimeout(thumbTimer)
+  if(near)thumbTimer=setTimeout(updateThumb,75)
+ }
+ progress.style.transform='scaleX('+clamp(scrollY/end)+')'
+ updateTiles()
+}
+function schedule(){
+ if(!renderId)renderId=requestAnimationFrame(paint)
+}
+function syncScroll(){
+ if(motion)stopMotion()
+ near=scrollY>start-innerHeight*2
+ if(!drag&&distance)position=clamp((scrollY-start)/distance)
+ schedule()
 }
 function seek(p){
+ stopMotion()
  position=clamp(p)
- scrollTo(0,journey.offsetTop+position*distance)
- draw()
+ scrollTo(0,start+position*distance)
+ near=true
+ schedule()
 }
 function layout(){
+ stopMotion()
  w=frame.clientWidth
- const available=Math.max(80,frame.clientHeight-$('#controls').offsetHeight-4)
- h=zoom?available*zoom:w/20
+ start=journey.offsetTop
+ available=Math.max(80,frame.clientHeight-$('#controls').offsetHeight-4)
+ h=baseHeight=zoom?available*zoom:w/20
  vh=Math.min(available,h)
  view.style.height=vh+'px'
- view.style.touchAction=zoom>1?'pinch-zoom':'pan-y pinch-zoom'
+ view.style.touchAction=zoom>1?'none':zoom?'pan-y':'pan-y pinch-zoom'
  art.style.width=20*h+'px'
  art.style.height=h+'px'
  distance=Math.max(0,20*h-w)
- journey.style.height=Math.max(frame.clientHeight,innerHeight)+distance+'px'
+ journey.style.height=CSS.supports('height','100dvh')?'calc(100dvh + '+distance+'px)':innerHeight+distance+'px'
+ end=Math.max(1,start+distance)
  slider.disabled=!distance
  mode.textContent=zoom?'Full view':'Explore'
  $('#minus').disabled=zoom===0
  $('#plus').disabled=zoom>=4
  pan=clamp(pan,h-vh)
- draw()
+ near=scrollY>start-innerHeight*2
+ schedule()
 }
 function target(x,y){
  pan=clamp(y*h-vh/2,h-vh)
@@ -161,12 +218,13 @@ function closeGuide(){
  index=-1
 }
 function scale(z){
- const p=position,y=(pan+vh/2)/h
+ const x=((1-position)*distance+w/2)/h,y=(pan+vh/2)/h,p=position,old=zoom
  if(!z) closeGuide()
  zoom=z
  layout()
  if(index>=0)target(stops[index].x,stops[index].y)
- else {pan=clamp(y*h-vh/2,h-vh);seek(p)}
+ else if(z&&old)target(x,y)
+ else seek(p)
 }
 $('#stories').onclick=()=>{
  if(index<0)selectStory(!zoom||position<.001?0:nearest())
@@ -190,22 +248,89 @@ $('#back').onclick=()=>{
  scrollTo(0,0)
  $('#back').blur()
 }
+// Move the painting directly during contact. Reconcile the page scroll once on release.
+const pointers=new Map()
+let motion=0
+function stopMotion(){
+ cancelAnimationFrame(motion)
+ motion=0
+}
+function commit(){
+ const p=position
+ if(h!==baseHeight)layout()
+ seek(p)
+}
+function coast(vx,vy){
+ let last=performance.now()
+ function tick(now){
+  const dt=Math.min(35,Math.max(1,now-last))
+  last=now
+  const prev=position,top=pan
+  position=clamp(position+vx*dt/distance)
+  pan=clamp(pan-vy*dt,h-vh)
+  const decay=Math.exp(-dt/215)
+  vx*=decay;vy*=decay
+  schedule()
+  if(Math.hypot(vx,vy)<.03||(prev===position&&top===pan))commit()
+  else motion=requestAnimationFrame(tick)
+ }
+ motion=requestAnimationFrame(tick)
+}
+function fingers(){
+ const [a,b=a]=pointers.values()
+ return {x:(a.clientX+b.clientX)/2,y:(a.clientY+b.clientY)/2,
+  gap:Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)}
+}
+function anchor(){
+ const {x,y,gap}=fingers()
+ drag={x,y,gap,top:view.getBoundingClientRect().top,left:(1-position)*distance,
+  pan,h,px:x,py:y,time:performance.now(),vx:0,vy:0,moved:false}
+}
 view.onpointerdown=e=>{
- drag={x:e.clientX,y:e.clientY,p:position,top:pan}
+ if(!distance||e.button!==0||pointers.size>=2)return
+ stopMotion()
+ pointers.set(e.pointerId,e)
  view.setPointerCapture(e.pointerId)
+ anchor()
 }
 view.onpointermove=e=>{
- if(!drag||!distance)return
- pan=clamp(drag.top+drag.y-e.clientY,h-vh)
- seek(drag.p+(e.clientX-drag.x)/distance)
+ if(!pointers.has(e.pointerId))return
+ pointers.set(e.pointerId,e)
+ const {x,y,gap}=fingers(),now=performance.now()
+ const dt=Math.max(8,now-drag.time)
+ drag.vx=.6*drag.vx+.4*(x-drag.px)/dt
+ drag.vy=.6*drag.vy+.4*(y-drag.py)/dt
+ drag.time=now;drag.px=x;drag.py=y
+ drag.moved=true
+ if(drag.gap){
+  zoom=Math.max(1,Math.min(4,drag.h*gap/drag.gap/available))
+  h=available*zoom
+  distance=Math.max(0,20*h-w)
+ }
+ const ratio=h/drag.h
+ pan=clamp((drag.pan+drag.y-drag.top)*ratio-(y-drag.top),h-vh)
+ position=clamp(1-((drag.left+drag.x)*ratio-x)/distance)
+ schedule()
 }
-view.onlostpointercapture=()=>drag=null
+function release(e){
+ if(!pointers.delete(e.pointerId))return
+ if(pointers.size){anchor();return}
+ const d=drag
+ drag=null
+ if(e.type==='pointercancel'&&h===baseHeight){syncScroll();return}
+ if(e.type==='pointerup'&&e.pointerType==='touch'&&d.moved&&!d.gap&&
+    performance.now()-d.time<80&&!matchMedia('(prefers-reduced-motion: reduce)').matches)
+  coast(d.vx,d.vy)
+ else if(d.moved||h!==baseHeight)commit()
+}
+view.onpointerup=view.onpointercancel=view.onlostpointercapture=release
 view.onclick=e=>{
  if(!zoom){const x=e.clientX/w*20;scale(1);target(x,.5)}
 }
-addEventListener('scroll',draw,{passive:true})
+addEventListener('scroll',syncScroll,{passive:true})
 addEventListener('resize',()=>{
- const active=journey.getBoundingClientRect().top<=1,p=position
+ if(w===frame.clientWidth&&available===Math.max(80,frame.clientHeight-$('#controls').offsetHeight-4))return
+ const active=scrollY>=start-1,p=position
  layout()
  if(active){if(index>=0)selectStory(index);else seek(p)}
 })

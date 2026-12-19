@@ -65,6 +65,14 @@ async function build(){
   if(i===3)src[i]=await sharp(input).resize(1570,846,{fit:'fill'}).extract({left:0,top:39,width:1570,height:H}).extend({left:145,right:145,extendWith:'mirror'}).removeAlpha().raw().toBuffer()
  }
  for(let i=9;i>0;i--)if(src[i]&&src[i-1])await join(src[i],src[i-1],i)
- for(let i=0;i<10;i++)if(src[i])await sharp(src[i],{raw:{width:1860,height:H,channels:3}}).extract({left:i===9?0:R,top:0,width:i===0||i===9?W+R:W,height:H}).resize(W,H,{fit:"fill"}).webp({quality:94,effort:5}).toFile('scroll/'+i+'.webp')
+ const masters=process.argv[3]
+ if(masters)fs.mkdirSync(masters,{recursive:true})
+ for(let i=0;i<10;i++){
+  const tile=sharp(src[i],{raw:{width:1860,height:H,channels:3}})
+   .extract({left:i===9?0:R,top:0,width:i===0||i===9?W+R:W,height:H})
+   .resize(W,H,{fit:'fill'})
+  if(masters)await tile.clone().png().toFile(masters+'/'+i+'.png')
+  await tile.webp({quality:94,effort:5}).toFile('scroll/'+i+'.webp')
+ }
 }
 build()
